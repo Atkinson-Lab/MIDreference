@@ -21,13 +21,13 @@ check your population labels against the genetic data:
 
 **Population-based ADMIXTURE plot**
 
-![](man/figures/oldADMIXTURE.png)
+![](admixpuzzle/man/figures/oldADMIXTURE.png)
 
 
 
 **Population-agnostic ADMIXTURE plot (`admixpuzzle`)**
 
-![](man/figures/admixture_K6.png)
+![](admixpuzzle/man/figures/admixture_K6.png)
 
 ## How admixpuzzle works
 
