@@ -1,0 +1,20 @@
+Package: admixpuzzle
+Type: Package
+Title: Population-Agnostic ADMIXTURE Plots
+Version: 0.1.0
+Authors@R: person("Hatoon", "AlAli", role = c("aut", "cre"), email = "hatoon.alali@bcm.edu")
+Description: Orders the samples of an ADMIXTURE bar plot by their
+    ancestry proportions instead of by population label, then marks each
+    sample's assigned population below the bars. This shows how each
+    population spreads along the ancestry gradient and where populations
+    overlap. Saves a static figure and an interactive HTML page.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends: R (>= 4.1)
+Imports:
+    ggplot2 (>= 3.4.0),
+    grDevices,
+    jsonlite,
+    stats,
+    utils
+Roxygen: list(markdown = TRUE)

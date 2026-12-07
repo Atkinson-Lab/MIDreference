@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; padding: 24px 28px; background: #fff; color: #1a1a1a;
+         font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
+  #chart { position: relative; width: 100%; overflow-x: auto; }
+  .zoom { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .zoom button { font: inherit; min-width: 32px; height: 28px; padding: 0 10px; cursor: pointer;
+                 border: 1px solid #ccc; border-radius: 6px; background: #fff; color: #1a1a1a; }
+  .zoom button:hover:not(:disabled) { background: #f2f2f2; }
+  .zoom button:disabled { opacity: .4; cursor: default; }
+  .zoom .lvl { color: #666; font-size: 12px; margin-left: 4px; font-variant-numeric: tabular-nums; }
+  svg { display: block; }
+  svg text { font-size: 13px; fill: #1a1a1a; }
+  #tip { position: fixed; pointer-events: none; display: none; z-index: 10;
+         background: #fff; border: 1px solid #ccc; border-radius: 6px;
+         box-shadow: 0 4px 14px rgba(0,0,0,.15); padding: 8px 10px; min-width: 190px; }
+  #tip .id { font-weight: 600; margin-bottom: 2px; word-break: break-all; }
+  #tip .meta { color: #555; font-size: 12px; margin-bottom: 6px; }
+  #tip table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  #tip td { padding: 1px 0; }
+  #tip td.v { text-align: right; padding-left: 12px; }
+  #tip tr.top td { font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="zoom">
+  <button id="zout" title="Zoom out (−)" aria-label="Zoom out">−</button>
+  <button id="zin" title="Zoom in (+)" aria-label="Zoom in">+</button>
+  <button id="zfit" title="Show all samples in the window (0)">Fit</button>
+  <span class="lvl" id="zlvl"></span>
+</div>
+<div id="chart"></div>
+<div id="tip"></div>
+
+<script type="application/json" id="admix-data">{{DATA}}</script>
+<script>
+(function () {
+  "use strict";
+  var D = JSON.parse(document.getElementById("admix-data").textContent);
+  var n = D.id.length, k = D.k;
+  var NS = "http://www.w3.org/2000/svg";
+  var chart = document.getElementById("chart");
+  var tip = document.getElementById("tip");
+
+  function el(name, attrs, parent) {
+    var e = document.createElementNS(NS, name);
+    for (var a in attrs) e.setAttribute(a, attrs[a]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  var geom = null, hl = null, hlLine = null;
+  var LEFT = 120, RIGHT = 12, MAX_PX = 24;
+  // zoom = pixels per sample; null means "fit the window"
+  function fitPx() { return Math.max(600, chart.clientWidth) - LEFT - RIGHT; }
+  function fitZoom() { return fitPx() / n; }
+  var zoom = Math.max(fitZoom(), D.min_bar_px || 0);
+  var fitMode = zoom <= fitZoom();
+
+  function setZoom(z) {
+    var minZ = fitZoom();
+    z = Math.min(MAX_PX, Math.max(minZ, z));
+    // keep the sample in the middle of the view in the middle after zooming
+    var mid = geom ? (chart.scrollLeft + chart.clientWidth / 2 - LEFT) / geom.bw : 0;
+    zoom = z;
+    fitMode = z <= minZ;
+    hide();
+    draw();
+    if (geom) chart.scrollLeft = Math.max(0, LEFT + mid * geom.bw - chart.clientWidth / 2);
+  }
+
+  document.getElementById("zout").addEventListener("click", function () { setZoom(zoom / 1.5); });
+  document.getElementById("zin").addEventListener("click", function () { setZoom(zoom * 1.5); });
+  document.getElementById("zfit").addEventListener("click", function () { setZoom(0); });
+
+  function updateZoomUi() {
+    var fit = zoom <= fitZoom() + 1e-9;
+    document.getElementById("zout").disabled = fit;
+    document.getElementById("zfit").disabled = fit;
+    document.getElementById("zin").disabled = zoom >= MAX_PX;
+    document.getElementById("zlvl").textContent = fit
+      ? n + " samples"
+      : zoom.toFixed(zoom < 10 ? 1 : 0) + " px per sample";
+  }
+
+  function draw() {
+    chart.innerHTML = "";
+    var left = LEFT, right = RIGHT, top = 8;
+    zoom = Math.max(zoom, fitZoom());
+    var W = left + right + n * zoom;
+    var barH = 300, gap = 24, regTop = top + barH + 22;
+    var R = D.pops.length;
+    var H = regTop + (R - 1) * gap + 16;
+    var plotW = W - left - right, bw = plotW / n;
+    var svg = el("svg", { width: W, height: H, viewBox: "0 0 " + W + " " + H }, chart);
+    var x = function (i) { return left + i * bw; };
+
+    // stacked bars: one path per component; V1 on top, Vk at the bottom (as ggplot stacks)
+    var paths = D.comps.map(function () { return []; });
+    for (var i = 0; i < n; i++) {
+      var y0 = top + barH, q = D.q[i];
+      for (var j = k - 1; j >= 0; j--) {
+        var h = q[j] * barH;
+        if (h > 0) paths[j].push("M" + x(i).toFixed(2) + " " + (y0 - h).toFixed(2) +
+                                 "h" + (bw + 0.4).toFixed(2) + "v" + h.toFixed(2) +
+                                 "h" + (-(bw + 0.4)).toFixed(2) + "z");
+        y0 -= h;
+      }
+    }
+    paths.forEach(function (p, j) {
+      el("path", { d: p.join(""), fill: D.colors[j], "shape-rendering": "crispEdges" }, svg);
+    });
+
+    // k label
+    var kl = el("text", { x: left - 14, y: top + barH / 2, "text-anchor": "end",
+                          "dominant-baseline": "middle" }, svg);
+    kl.textContent = "k=" + k;
+
+    // population lines with one tick per sample
+    var regY = {};
+    D.pops.forEach(function (r, ri) {
+      var y = regTop + ri * gap;
+      regY[r.population] = y;
+      el("line", { x1: x(r.x_start - 1), x2: x(r.x_end), y1: y, y2: y,
+                   stroke: "#bbb", "stroke-width": 2 }, svg);
+      var t = el("text", { x: x(r.x_start - 1) - 8, y: y, "text-anchor": "end",
+                           "dominant-baseline": "middle" }, svg);
+      t.textContent = r.population;
+    });
+    var tk = [];
+    for (var s = 0; s < n; s++) {
+      var yy = regY[D.population[s]];
+      tk.push("M" + (x(s) + bw / 2).toFixed(2) + " " + (yy - 4) + "v8");
+    }
+    el("path", { d: tk.join(""), stroke: "#000", "stroke-width": Math.min(1, Math.max(bw * 0.6, 0.3)) }, svg);
+
+    // highlight + hit area
+    hlLine = el("line", { stroke: "#000", "stroke-width": 1, "stroke-dasharray": "2 2",
+                          visibility: "hidden" }, svg);
+    hl = el("rect", { fill: "none", stroke: "#000", "stroke-width": 1.5,
+                      visibility: "hidden" }, svg);
+    var hit = el("rect", { x: left, y: top, width: plotW, height: H - top,
+                           fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", onMove);
+    hit.addEventListener("mouseleave", hide);
+    geom = { svg: svg, left: left, top: top, bw: bw, barH: barH, regY: regY, x: x };
+    updateZoomUi();
+  }
+
+  function hide() {
+    tip.style.display = "none";
+    if (hl) { hl.setAttribute("visibility", "hidden"); hlLine.setAttribute("visibility", "hidden"); }
+  }
+
+  function fmt(v) { return (v * 100).toFixed(1) + "%"; }
+
+  var cur = -1;
+
+  function onMove(ev) {
+    var b = geom.svg.getBoundingClientRect();
+    var i = Math.floor((ev.clientX - b.left - geom.left) / geom.bw);
+    if (i < 0 || i >= n) { hide(); return; }
+    // below the bars, respond only when the pointer is on this sample's tick
+    var my = ev.clientY - b.top;
+    if (my > geom.top + geom.barH && Math.abs(my - geom.regY[D.population[i]]) > 5) { hide(); return; }
+    show(i, ev.clientX, ev.clientY);
+  }
+
+  // left/right arrow keys step one sample from the last one shown
+  document.addEventListener("keydown", function (ev) {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (ev.key === "-" || ev.key === "_") { setZoom(zoom / 1.5); return; }
+    if (ev.key === "+" || ev.key === "=") { setZoom(zoom * 1.5); return; }
+    if (ev.key === "0") { setZoom(0); return; }
+    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+    if (cur < 0) cur = 0; else cur = Math.min(n - 1, Math.max(0, cur + (ev.key === "ArrowRight" ? 1 : -1)));
+    ev.preventDefault();
+    var b = geom.svg.getBoundingClientRect();
+    var px = b.left + geom.x(cur) + geom.bw / 2;
+    if (px < 0 || px > window.innerWidth) {
+      chart.scrollLeft += px - window.innerWidth / 2;
+      b = geom.svg.getBoundingClientRect();
+      px = b.left + geom.x(cur) + geom.bw / 2;
+    }
+    show(cur, px, b.top + geom.top + geom.barH / 2);
+  });
+
+  function show(i, clientX, clientY) {
+    cur = i;
+
+    var w = Math.max(geom.bw, 3), cx = geom.x(i) + geom.bw / 2;
+    hl.setAttribute("x", cx - w / 2); hl.setAttribute("y", geom.top);
+    hl.setAttribute("width", w); hl.setAttribute("height", geom.barH);
+    hl.setAttribute("visibility", "visible");
+    hlLine.setAttribute("x1", cx); hlLine.setAttribute("x2", cx);
+    hlLine.setAttribute("y1", geom.top + geom.barH); hlLine.setAttribute("y2", geom.regY[D.population[i]] + 4);
+    hlLine.setAttribute("visibility", "visible");
+
+    tip.innerHTML = "";
+    var d = document.createElement("div"); d.className = "id"; d.textContent = D.iid[i];
+    tip.appendChild(d);
+    var m = document.createElement("div"); m.className = "meta";
+    m.textContent = "FID: " + D.fid[i] + " · Population: " + D.population[i] + " · #" + (i + 1) + "/" + n;
+    tip.appendChild(m);
+    var tbl = document.createElement("table");
+    var idx = D.comps.map(function (_, j) { return j; })
+                     .sort(function (a, c) { return D.q[i][c] - D.q[i][a]; });
+    idx.forEach(function (j, r) {
+      var tr = document.createElement("tr");
+      if (r === 0) tr.className = "top";
+      var td1 = document.createElement("td");
+      var sw = document.createElement("i"); sw.className = "sw";
+      sw.style.background = D.colors[j]; sw.style.marginRight = "6px";
+      td1.appendChild(sw); td1.appendChild(document.createTextNode(D.comps[j]));
+      var td2 = document.createElement("td"); td2.className = "v";
+      td2.textContent = fmt(D.q[i][j]) + "  (" + D.q[i][j].toFixed(4) + ")";
+      tr.appendChild(td1); tr.appendChild(td2); tbl.appendChild(tr);
+    });
+    tip.appendChild(tbl);
+
+    tip.style.display = "block";
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var tx = clientX + 14, ty = clientY + 14;
+    if (tx + tw > window.innerWidth - 8) tx = clientX - tw - 14;
+    if (ty + th > window.innerHeight - 8) ty = clientY - th - 14;
+    tip.style.left = tx + "px"; tip.style.top = ty + "px";
+  }
+
+  draw();
+  var t;
+  window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(function () {
+    if (fitMode) zoom = fitZoom();
+    draw();
+  }, 120); });
+})();
+</script>
+</body>
+</html>

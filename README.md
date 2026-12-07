@@ -29,9 +29,7 @@ ancestry_inference/
 │                                  and GWAS
 └── hail_aou/                      Code used for genetic ancestry inference and GWAS in All of us    
 
-visualization/                     
-├── HoneycombPCA.R                 PCA clustering and Honeycomb plot function
-└── LabelFreeADMIX.R               ADMIXTURE ordering and plotting function
+admixpuzzle/                       Packages for population-agnostic ADMIXTURE plots
 
 ```
 
