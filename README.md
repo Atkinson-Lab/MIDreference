@@ -29,7 +29,7 @@ ancestry_inference/
 │                                  and GWAS
 └── hail_aou/                      Code used for genetic ancestry inference and GWAS in All of us    
 
-admixpuzzle/                       Packages for population-agnostic ADMIXTURE plots
+admixpuzzle/                       Package for population-agnostic ADMIXTURE plots
 
 ```
 
